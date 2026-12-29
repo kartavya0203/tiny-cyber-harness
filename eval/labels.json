@@ -1,0 +1,64 @@
+{
+  "vulnerable_app.py": [
+    "hardcoded_secret",
+    "sql_injection",
+    "unsafe_deserialization",
+    "command_injection",
+    "weak_hash",
+    "code_execution"
+  ],
+  "clean_app.py": [],
+  "vuln_secrets_and_hash.py": [
+    "hardcoded_secret",
+    "weak_hash"
+  ],
+  "vuln_sql_variants.py": [
+    "sql_injection"
+  ],
+  "vuln_deserialization.py": [
+    "unsafe_deserialization"
+  ],
+  "vuln_command.py": [
+    "command_injection"
+  ],
+  "vuln_code_exec.py": [
+    "code_execution"
+  ],
+  "vuln_random_tokens.py": [
+    "insecure_randomness"
+  ],
+  "vuln_path_traversal.py": [
+    "path_traversal"
+  ],
+  "vuln_ssrf.py": [
+    "ssrf"
+  ],
+  "vuln_mixed_api.py": [
+    "hardcoded_secret",
+    "sql_injection",
+    "insecure_randomness",
+    "ssrf"
+  ],
+  "vuln_hard_missed.py": [
+    "insecure_randomness",
+    "sql_injection"
+  ],
+  "vuln_legacy_auth.py": [
+    "hardcoded_secret",
+    "weak_hash",
+    "insecure_randomness"
+  ],
+  "vuln_file_and_fetch.py": [
+    "command_injection",
+    "path_traversal",
+    "ssrf"
+  ],
+  "clean_sql_and_secrets.py": [],
+  "clean_subprocess.py": [],
+  "clean_crypto_random.py": [],
+  "clean_deserialization.py": [],
+  "clean_paths_ssrf.py": [],
+  "clean_code_and_config.py": [],
+  "clean_modern_auth.py": [],
+  "clean_hard_whitelist.py": []
+}
