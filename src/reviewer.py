@@ -10,7 +10,6 @@ step, and the eval exists to measure whether it actually helps.
 import os
 import re
 
-PLACEHOLDER_MARKERS = ("changeme", "xxxx", "your_", "placeholder", "insert_")
 TEST_DIRS = {"test", "tests", "example", "examples"}
 TEST_FILE_RE = re.compile(r"(test|example)(_.*)?\.py|.*_(test|example)\.py|conftest\.py")
 
@@ -26,10 +25,11 @@ def review(findings: list[dict], sources: dict[str, str]) -> list[dict]:
     reviewed, calls = [], 0
     for f in findings:
         verdict, reason = "keep", "heuristic: sink reachable in file"
-        if is_test_or_example(f["file"]):
+        if f["vuln_class"] == "scan_error":
+            reason = "file was not fully scanned"
+        elif is_test_or_example(f["file"]):
             verdict, reason = "drop", "test/example file"
-        if f["vuln_class"] == "hardcoded_secret" and any(
-                x in f["evidence"].lower() for x in PLACEHOLDER_MARKERS):
+        elif f["vuln_class"] == "hardcoded_secret" and f["placeholder"]:
             verdict, reason = "drop", "placeholder secret"
         if key:
             calls += 1  # stub: one Mistral chat call per finding, not yet wired

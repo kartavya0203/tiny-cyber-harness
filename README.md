@@ -33,6 +33,8 @@ python -m unittest discover tests          # run the unit tests
 ```
 
 Each finding has a file, line, class, evidence snippet, confidence, verdict and reason.
+Detected secret values are shown as `<redacted>`. A file that cannot be fully scanned
+is reported as `scan_error`, and `scan.py` then exits with code 2.
 
 ## Results
 
@@ -70,7 +72,13 @@ the set because the scanner gets them wrong:
 - Data is not tracked between functions, and variable names are shared across a
   file, so an unsafe `query` in one function can cause a false positive in another.
 - Some safety checks are loose: any use of `basename` or `hostname` in a function
-  silences the path traversal or SSRF rule there.
+  silences the path traversal or SSRF rule there. For SSRF, so does any use of
+  `ALLOWED` or `ALLOWED_HOSTS`.
+- Fixed URL names are remembered for the whole file, so a risky URL variable that
+  reuses the name of a constant is missed.
+- A line that mentions `os.environ` or `getenv` is never flagged as a hardcoded secret.
+- Redaction covers values next to names like `password` or `api_key`. Other sensitive
+  text on a flagged line can still appear in the output.
 
 ## Roadmap
 

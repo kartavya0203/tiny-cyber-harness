@@ -31,13 +31,25 @@ class Finding:
     vuln_class: str
     evidence: str
     confidence: float
+    placeholder: bool = False  # hardcoded_secret only: value is a dummy like "changeme"
 
 
 # password = "..."  /  "api_key": "..."  (dict form). Env lookups have no
 # quoted literal right after = / : so they do not match.
-SECRET_RE = re.compile(
-    r"""(?i)(api[_-]?key|secret|password|passwd|token)["']?\s*[:=]\s*["'][^"']{8,}["']"""
-)
+_SECRET_NAME = r"""(?i)(api[_-]?key|secret|password|passwd|token)["']?\s*[:=]\s*"""
+SECRET_RE = re.compile(_SECRET_NAME + r"""(["'])((?:\\.|(?!\2).){8,})\2""")
+# Wider than SECRET_RE (any length, b"" / r"" prefixes): only used to hide values.
+REDACT_RE = re.compile(
+    "(?P<name>" + _SECRET_NAME[4:] + r""")[rbuf]{0,2}(["'])(?:\\.|(?!\3).)+(?:\3|$)""", re.I)
+# Must match the whole value, so a real secret near a word like "your_" is kept.
+PLACEHOLDER_RE = re.compile(
+    r"(?i)change[_-]?me|x[x-]{3,}|(your|insert)[_-][a-z_-]+|[a-z_-]*placeholder[a-z_-]*")
+SAFE_QUOTERS = {"shlex.quote", "pipes.quote"}
+
+
+def _evidence(text):
+    """Source snippet for a finding, with secret values hidden before truncating."""
+    return REDACT_RE.sub(lambda m: m.group("name") + '"<redacted>"', text).strip()[:120]
 
 SECURITY_WORDS = (
     "token", "password", "passwd", "secret", "otp", "session", "reset",
@@ -85,7 +97,7 @@ class _Scanner(ast.NodeVisitor):
 
     def add(self, node, vuln_class, confidence):
         line = getattr(node, "lineno", 1)
-        ev = self.lines[line - 1].strip()[:120] if 1 <= line <= len(self.lines) else ""
+        ev = _evidence(self.lines[line - 1]) if 1 <= line <= len(self.lines) else ""
         self.findings.append(Finding(self.filename, line, vuln_class, ev, confidence))
 
     def is_dynamic(self, node):
@@ -126,13 +138,21 @@ class _Scanner(ast.NodeVisitor):
             or (isinstance(n, ast.Name) and n.id in names)
             for n in ast.walk(self.func_node))
 
+    def _is_shell_quote(self, node):
+        """True only for shlex.quote / pipes.quote, not e.g. urllib.parse.quote."""
+        if not isinstance(node, ast.Call):
+            return False
+        name = _dotted(node.func)
+        if name in self.from_imports:
+            name = ".".join(self.from_imports[name])
+        return name in SAFE_QUOTERS
+
     def _all_shlex_quoted(self, node):
         if not isinstance(node, ast.JoinedStr):
             return False
         formatted = [v for v in node.values if isinstance(v, ast.FormattedValue)]
         return bool(formatted) and all(
-            isinstance(v.value, ast.Call) and _dotted(v.value.func).endswith("quote")
-            for v in formatted)
+            self._is_shell_quote(v.value) for v in formatted)
 
     @staticmethod
     def _fixed_host_prefix(prefix):
@@ -298,14 +318,19 @@ class _Scanner(ast.NodeVisitor):
 def scan_source(source: str, filename: str = "<memory>") -> list[Finding]:
     findings = []
     for i, line in enumerate(source.splitlines(), 1):
-        if SECRET_RE.search(line) and "os.environ" not in line and "getenv" not in line:
-            findings.append(Finding(filename, i, "hardcoded_secret", line.strip()[:120], 0.8))
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return findings
+        secrets = list(SECRET_RE.finditer(line))
+        if secrets and "os.environ" not in line and "getenv" not in line:
+            # Stop at the last match so nothing after the value is echoed.
+            findings.append(Finding(
+                filename, i, "hardcoded_secret", _evidence(line[:secrets[-1].end()]), 0.8,
+                placeholder=all(PLACEHOLDER_RE.fullmatch(m.group(3)) for m in secrets)))
     scanner = _Scanner(source, filename)
-    scanner.visit(tree)
+    try:
+        scanner.visit(ast.parse(source))
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        # Say so: a file that was not fully scanned must not look clean.
+        findings.append(Finding(filename, getattr(exc, "lineno", None) or 1, "scan_error",
+                                f"not fully scanned: {type(exc).__name__}", 1.0))
     findings.extend(scanner.findings)
     seen, unique = set(), []
     for f in sorted(findings, key=lambda x: (x.line, x.vuln_class)):
